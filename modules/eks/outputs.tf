@@ -47,3 +47,8 @@ output "log_group_name" {
   description = "CloudWatch log group of the control plane logs."
   value       = aws_cloudwatch_log_group.cluster.name
 }
+
+output "access_entry_keys" {
+  description = "Keys of the access entries created."
+  value       = keys(aws_eks_access_entry.this)
+}

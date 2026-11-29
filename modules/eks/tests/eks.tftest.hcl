@@ -21,7 +21,6 @@ mock_provider "aws" {
 
 variables {
   cluster_name = "demo-eks"
-  vpc_id       = "vpc-0123456789abcdef0"
   subnet_ids   = ["subnet-a", "subnet-b", "subnet-c"]
 }
 

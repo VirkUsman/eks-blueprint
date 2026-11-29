@@ -19,11 +19,6 @@ variable "kubernetes_version" {
   }
 }
 
-variable "vpc_id" {
-  description = "VPC the cluster runs in."
-  type        = string
-}
-
 variable "subnet_ids" {
   description = "Private subnets for nodes and the cluster's worker-facing ENIs."
   type        = list(string)
