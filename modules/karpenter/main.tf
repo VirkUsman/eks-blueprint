@@ -48,6 +48,8 @@ locals {
           "${local.ec2_arn_base}::snapshot/*",
           "${local.ec2_arn_base}:*:security-group/*",
           "${local.ec2_arn_base}:*:subnet/*",
+          "${local.ec2_arn_base}:*:capacity-reservation/*",
+          "${local.ec2_arn_base}:*:placement-group/*",
         ]
       },
       {
@@ -108,12 +110,18 @@ locals {
         Condition = {
           StringEquals = { "aws:ResourceTag/${local.cluster_tag}" = "owned" }
           StringLike   = { "aws:ResourceTag/karpenter.sh/nodepool" = "*" }
+          StringEqualsIfExists = {
+            "aws:RequestTag/eks:eks-cluster-name" = var.cluster_name
+          }
+          "ForAllValues:StringEquals" = {
+            "aws:TagKeys" = ["eks:eks-cluster-name", "karpenter.sh/nodeclaim", "Name"]
+          }
         }
       },
       {
         Sid    = "AllowScopedDeletion"
         Effect = "Allow"
-        Action = ["ec2:TerminateInstances", "ec2:DeleteLaunchTemplate"]
+        Action = ["ec2:TerminateInstances", "ec2:RebootInstances", "ec2:DeleteLaunchTemplate"]
         Resource = [
           "${local.ec2_arn_base}:*:instance/*",
           "${local.ec2_arn_base}:*:launch-template/*",
@@ -128,11 +136,14 @@ locals {
         Effect = "Allow"
         Action = [
           "ec2:DescribeAvailabilityZones",
+          "ec2:DescribeCapacityReservations",
           "ec2:DescribeImages",
           "ec2:DescribeInstances",
+          "ec2:DescribeInstanceStatus",
           "ec2:DescribeInstanceTypeOfferings",
           "ec2:DescribeInstanceTypes",
           "ec2:DescribeLaunchTemplates",
+          "ec2:DescribePlacementGroups",
           "ec2:DescribeSecurityGroups",
           "ec2:DescribeSpotPriceHistory",
           "ec2:DescribeSubnets",
@@ -212,6 +223,12 @@ locals {
         }
       },
       {
+        Sid      = "AllowUnscopedInstanceProfileListAction"
+        Effect   = "Allow"
+        Action   = "iam:ListInstanceProfiles"
+        Resource = "*"
+      },
+      {
         Sid      = "AllowInstanceProfileReadActions"
         Effect   = "Allow"
         Action   = "iam:GetInstanceProfile"
@@ -222,6 +239,15 @@ locals {
         Effect   = "Allow"
         Action   = "eks:DescribeCluster"
         Resource = local.cluster_arn
+      },
+      {
+        Sid      = "AllowZonalShiftStatusReadOnly"
+        Effect   = "Allow"
+        Action   = "arc-zonal-shift:GetManagedResource"
+        Resource = "*"
+        Condition = {
+          StringEquals = { "arc-zonal-shift:ResourceIdentifier" = local.cluster_arn }
+        }
       },
     ]
   })

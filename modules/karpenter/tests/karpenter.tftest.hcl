@@ -150,6 +150,35 @@ run "controller_policy_is_scoped_to_cluster" {
   }
 }
 
+run "controller_policy_matches_upstream_v1" {
+  command = plan
+
+  assert {
+    condition     = contains(one([for s in jsondecode(aws_iam_policy.controller.policy).Statement : s.Action if s.Sid == "AllowScopedDeletion"]), "ec2:RebootInstances")
+    error_message = "upstream allows RebootInstances on owned instances"
+  }
+
+  assert {
+    condition     = length(setintersection(one([for s in jsondecode(aws_iam_policy.controller.policy).Statement : s.Resource if s.Sid == "AllowScopedEC2InstanceAccessActions"]), ["arn:aws:ec2:us-east-1:*:capacity-reservation/*", "arn:aws:ec2:us-east-1:*:placement-group/*"])) == 2
+    error_message = "capacity-reservation and placement-group must be launchable"
+  }
+
+  assert {
+    condition     = toset(one([for s in jsondecode(aws_iam_policy.controller.policy).Statement : s.Condition if s.Sid == "AllowScopedResourceTagging"])["ForAllValues:StringEquals"]["aws:TagKeys"]) == toset(["eks:eks-cluster-name", "karpenter.sh/nodeclaim", "Name"])
+    error_message = "tagging of existing instances must be limited to three tag keys"
+  }
+
+  assert {
+    condition     = one([for s in jsondecode(aws_iam_policy.controller.policy).Statement : s.Action if s.Sid == "AllowZonalShiftStatusReadOnly"]) == "arc-zonal-shift:GetManagedResource"
+    error_message = "zonal shift read statement missing"
+  }
+
+  assert {
+    condition     = length([for s in jsondecode(aws_iam_policy.controller.policy).Statement : s if s.Sid == "AllowUnscopedInstanceProfileListAction"]) == 1
+    error_message = "iam:ListInstanceProfiles statement missing"
+  }
+}
+
 run "example_manifests_render" {
   command = plan
 
