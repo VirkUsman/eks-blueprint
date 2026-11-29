@@ -5,7 +5,7 @@ data "aws_region" "current" {}
 locals {
   partition    = data.aws_partition.current.partition
   account_id   = data.aws_caller_identity.current.account_id
-  region       = data.aws_region.current.name
+  region       = data.aws_region.current.region
   queue_name   = coalesce(var.queue_name, var.cluster_name)
   node_role    = "${var.cluster_name}-karpenter-node"
   controller   = "${var.cluster_name}-karpenter-controller"

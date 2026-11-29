@@ -11,7 +11,7 @@ mock_provider "aws" {
     defaults = { account_id = "123456789012" }
   }
   mock_data "aws_region" {
-    defaults = { name = "us-east-1" }
+    defaults = { name = "us-east-1", region = "us-east-1" }
   }
   mock_resource "aws_eks_cluster" {
     defaults = {

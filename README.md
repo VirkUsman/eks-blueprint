@@ -84,7 +84,7 @@ The full wiring, including an external-dns IRSA role, is in [`examples/complete`
 - **Pod Identity is the default for Karpenter,** IRSA stays available. Pod Identity needs the `eks-pod-identity-agent` add-on, which the EKS module installs by default.
 - **System node group is tainted** (`CriticalAddonsOnly`), so the Karpenter chart and CoreDNS need the matching toleration. The nodes use a fixed instance type list, not Karpenter.
 - **The Karpenter controller policy follows the upstream v1 policy** as written from the published template. Diff it against the policy of the Karpenter version you deploy.
-- **OIDC thumbprint is not fetched.** The provider needs `hashicorp/aws >= 5.81`, where the thumbprint is optional. The AWS provider is pinned to `>= 5.81.0, < 6.0.0`; v6 has not been tried.
+- **OIDC thumbprint is not fetched.** The provider needs `hashicorp/aws >= 6.0`, where the thumbprint is optional. The AWS provider is pinned to `>= 6.0.0, < 7.0.0` and the plan tests ran against v6.74.0.
 - **`ami_alias` defaults to `al2023@latest`,** which moves nodes on every AMI release. Pin a version for production.
 
 ## Tests
@@ -126,6 +126,27 @@ CI (`.github/workflows/ci.yml`) runs the same steps. It uses the latest Terrafor
 ## What is not covered
 
 No `apply`, so no check of IAM propagation, AWS API errors, quota limits or real EKS add-on version compatibility. No cost or latency figures are given because none were measured. No in-cluster resources and no Helm releases are managed here.
+
+## Review findings
+
+Reviewed on 2026-11-29 against the upstream Karpenter v1 reference template and the current AWS provider release. Sources:
+
+- https://github.com/aws/karpenter-provider-aws/blob/main/website/content/en/docs/getting-started/getting-started-with-karpenter/cloudformation.yaml
+- https://karpenter.sh/docs/concepts/nodepools/ and https://karpenter.sh/docs/concepts/nodeclasses/
+- https://github.com/terraform-aws-modules/terraform-aws-eks/tree/master/modules/karpenter
+- https://registry.terraform.io/providers/hashicorp/aws/latest (6.74.0 at review time)
+
+The reference template is the `main` branch, so some items may need a Karpenter release newer than the one you deploy. Each fix has a plan test in `modules/karpenter/tests/karpenter.tftest.hcl` or the module's own tests.
+
+1. **Missing `ec2:RebootInstances` in scoped deletion.** Why it mattered: upstream grants it next to Terminate and DeleteLaunchTemplate, with the same cluster-owned and nodepool tag conditions. Fix: added to `AllowScopedDeletion`.
+2. **Capacity reservations and placement groups not launchable.** Why: upstream lists `capacity-reservation/*` and `placement-group/*` as RunInstances and CreateFleet resources, and the matching Describe actions (`DescribeCapacityReservations`, `DescribePlacementGroups`, `DescribeInstanceStatus`). Fix: added both resources and the three read actions.
+3. **`ec2:CreateTags` on existing instances had no tag-key limit.** Why: upstream restricts it to `eks:eks-cluster-name`, `karpenter.sh/nodeclaim` and `Name`, so the controller cannot rewrite other tags. Fix: added the `ForAllValues:StringEquals` on `aws:TagKeys` and the `StringEqualsIfExists` cluster-name condition.
+4. **No `iam:ListInstanceProfiles` and no zonal shift read.** Why: upstream grants both, the first for instance profile discovery and the second as `arc-zonal-shift:GetManagedResource` scoped to this cluster. Fix: added `AllowUnscopedInstanceProfileListAction` and `AllowZonalShiftStatusReadOnly`.
+5. **Provider pinned below v6.** Why: the pin `< 6.0.0` kept the modules off the current major, which was 6.74.0 at review time. Fix: pin is now `>= 6.0.0, < 7.0.0`, `data.aws_region` uses `.region` instead of the deprecated `.name`, lock files were regenerated, and all plan tests pass on v6.74.0.
+
+Checked and already matching upstream: the SQS queue (300 second retention, SQS managed SSE), the queue policy (`events.amazonaws.com` and `sqs.amazonaws.com` send, TLS-only deny), the four EventBridge rules (spot interruption, rebalance, instance state change, AWS Health event), the PassRole, instance profile, `eks:DescribeCluster`, SSM, pricing and SQS statements, the NodePool v1 fields (`nodeClassRef` group, kind and name, `expireAfter` under `spec.template.spec`, `consolidationPolicy: WhenEmptyOrUnderutilized`, `consolidateAfter`) and the EC2NodeClass v1 fields (`amiSelectorTerms` alias, `role`, subnet and security group selectors, `metadataOptions`).
+
+Not done: upstream main also defines a fifth rule for `EC2 Capacity Reservation Instance Interruption Warning`. It is not added here because it needs a Karpenter release that consumes that message. NodePool `disruption.budgets` is not set, so Karpenter's default applies.
 
 ## License
 
